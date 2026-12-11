@@ -1,0 +1,72 @@
+name: WizSyncController
+options:
+  bundleIdPrefix: com.wizsync
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "4"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    ENABLE_BITCODE: NO
+    GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  WizSyncController:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: WizSyncApp
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wizsync.controller
+        PRODUCT_NAME: WizSyncController
+        INFOPLIST_FILE: WizSyncApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WizSyncApp/WizSyncApp.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: WizAudioExtension
+        embed: true
+
+  WizAudioExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: WizAudioExtension
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wizsync.controller.broadcast
+        PRODUCT_NAME: WizAudioExtension
+        INFOPLIST_FILE: WizAudioExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WizAudioExtension/WizAudioExtension.entitlements
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+schemes:
+  WizSyncController:
+    build:
+      targets:
+        WizSyncController: all
+        WizAudioExtension: all
+    run:
+      config: Debug
+    archive:
+      config: Release

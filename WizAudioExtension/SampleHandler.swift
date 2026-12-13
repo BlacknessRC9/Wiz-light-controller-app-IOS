@@ -16,8 +16,6 @@ class SampleHandler: RPBroadcastSampleHandler {
     private var lastFrameTime: TimeInterval = 0
     private var lastDiskReloadTime: TimeInterval = 0
     private var lastTelemetryTime: TimeInterval = 0
-    private var lastAudioPacketTime: TimeInterval = 0
-    private var heartbeatTimer: DispatchSourceTimer?
     private var fpsFrameCounter = 0
     private var fpsWindowStart: TimeInterval = 0
     private var measuredFPS: Double = 0
@@ -33,7 +31,6 @@ class SampleHandler: RPBroadcastSampleHandler {
         lastFrameTime = now
         lastDiskReloadTime = now
         lastTelemetryTime = now
-        lastAudioPacketTime = now
         fpsWindowStart = now
 
         configListener.start { [weak self] data in
@@ -45,15 +42,6 @@ class SampleHandler: RPBroadcastSampleHandler {
             self.snapshot = updated
             self.stateLock.unlock()
         }
-
-        // Background ticker ensures gradients keep flowing even if iOS pauses audio buffers during silence
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInteractive))
-        timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
-        timer.setEventHandler { [weak self] in
-            self?.tick(hasNewAudioSample: false)
-        }
-        timer.resume()
-        heartbeatTimer = timer
 
         SharedBridge.shared.saveTelemetry(AudioTelemetry(isBroadcasting: true))
     }
@@ -67,20 +55,15 @@ class SampleHandler: RPBroadcastSampleHandler {
     }
 
     override func broadcastFinished() {
-        heartbeatTimer?.cancel()
-        heartbeatTimer = nil
         configListener.stop()
         SharedBridge.shared.saveTelemetry(AudioTelemetry(isBroadcasting: false))
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
         guard sampleBufferType == .audioApp else { return }
-        analyzer.ingest(sampleBuffer: sampleBuffer)
-        lastAudioPacketTime = Date().timeIntervalSince1970
-        tick(hasNewAudioSample: true)
-    }
 
-    private func tick(hasNewAudioSample: Bool) {
+        analyzer.ingest(sampleBuffer: sampleBuffer)
+
         let now = Date().timeIntervalSince1970
 
         if now - lastDiskReloadTime > 0.75 {
@@ -102,62 +85,21 @@ class SampleHandler: RPBroadcastSampleHandler {
         let minInterval = 1.0 / Double(targetFPS)
         let delta = now - lastFrameTime
         guard delta >= minInterval else { return }
-
-        // If called from background timer while audio buffers are actively arriving, let audio callback drive pacing
-        if !hasNewAudioSample && (now - lastAudioPacketTime < 0.25) && currentSnap.audioConfig.extensionMode == .audioReactive {
-            return
-        }
-
         lastFrameTime = now
-        let dt = min(0.15, delta)
 
         let audioFrame = analyzer.analyze(
             config: currentSnap.audioConfig,
-            deltaTime: dt,
+            deltaTime: min(0.15, delta),
             now: now
         )
 
-        let zones: [RGBColor]
-        switch currentSnap.audioConfig.extensionMode {
-        case .backgroundGradientOnly:
-            zones = gradientEngine.renderGradientFrame(
-                config: currentSnap.gradient,
-                masterBrightness: currentSnap.masterBrightness,
-                deltaTime: dt,
-                perceptualGamma: currentSnap.audioConfig.perceptualGamma,
-                disabledZones: currentSnap.globalDisabledZones
-            )
-
-        case .autoGradientOnSilence:
-            if audioFrame.full <= 0.015 && audioFrame.beatIntensity <= 0.015 {
-                zones = gradientEngine.renderGradientFrame(
-                    config: currentSnap.gradient,
-                    masterBrightness: currentSnap.masterBrightness,
-                    deltaTime: dt,
-                    perceptualGamma: currentSnap.audioConfig.perceptualGamma,
-                    disabledZones: currentSnap.globalDisabledZones
-                )
-            } else {
-                zones = gradientEngine.renderAudioFrame(
-                    frame: audioFrame,
-                    gradient: currentSnap.gradient,
-                    audio: currentSnap.audioConfig,
-                    masterBrightness: currentSnap.masterBrightness,
-                    deltaTime: dt,
-                    disabledZones: currentSnap.globalDisabledZones
-                )
-            }
-
-        case .audioReactive:
-            zones = gradientEngine.renderAudioFrame(
-                frame: audioFrame,
-                gradient: currentSnap.gradient,
-                audio: currentSnap.audioConfig,
-                masterBrightness: currentSnap.masterBrightness,
-                deltaTime: dt,
-                disabledZones: currentSnap.globalDisabledZones
-            )
-        }
+        let zones = gradientEngine.renderAudioFrame(
+            frame: audioFrame,
+            gradient: currentSnap.gradient,
+            audio: currentSnap.audioConfig,
+            masterBrightness: currentSnap.masterBrightness,
+            deltaTime: min(0.15, delta)
+        )
 
         udpClient.sendZones(
             devices: currentSnap.devices,
@@ -166,7 +108,6 @@ class SampleHandler: RPBroadcastSampleHandler {
             gradient: currentSnap.gradient,
             masterBrightness: currentSnap.masterBrightness,
             perceptualGamma: currentSnap.audioConfig.perceptualGamma,
-            blackoutWhenSilent: currentSnap.audioConfig.blackoutWhenSilent,
             respectCustomOverride: true
         )
 

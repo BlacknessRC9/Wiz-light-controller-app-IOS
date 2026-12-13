@@ -197,8 +197,7 @@ final class AudioFFTAnalyzer {
 
         func smooth(current: Double, target: Double) -> Double {
             let factor = target > current ? config.attackSmoothing : config.decaySmoothing
-            let val = current * factor + target * (1.0 - factor)
-            return val < 0.008 ? 0.0 : val
+            return current * factor + target * (1.0 - factor)
         }
 
         envSub = smooth(current: envSub, target: gSub)
@@ -232,7 +231,6 @@ final class AudioFFTAnalyzer {
         } else {
             let decayRate = max(0.15, 1.0 - config.decaySmoothing) * 6.5
             beatIntensity = max(0.0, beatIntensity - deltaTime * decayRate)
-            if beatIntensity < 0.01 { beatIntensity = 0.0 }
         }
 
         return AudioBandFrame(
